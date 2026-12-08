@@ -1,4 +1,3 @@
-// Package rc6 implements the RC6-32/20 block cipher described in the AES submission.
 package rc6
 
 import (
@@ -8,7 +7,6 @@ import (
 	"math/bits"
 )
 
-// BlockSize is the RC6-32/20 block size in bytes.
 const BlockSize = 16
 
 const (
@@ -22,7 +20,6 @@ type rc6Cipher struct {
 	roundKeys [2*rounds + 4]uint32
 }
 
-// NewCipher creates an RC6-32/20 cipher with a 16-, 24-, or 32-byte key.
 func NewCipher(key []byte) (cipher.Block, error) {
 	switch len(key) {
 	case 16, 24, 32:
@@ -43,7 +40,6 @@ func NewCipher(key []byte) (cipher.Block, error) {
 		keys[i] = keys[i-1] + q32
 	}
 
-	// The expanded schedule has more words than any supported input key.
 	var a, b uint32
 	i, j := 0, 0
 	for range 3 * len(keys) {
