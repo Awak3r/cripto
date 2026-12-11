@@ -1,8 +1,7 @@
-package main
+package arithmetic
 
 import "math/big"
 
-// Legendre: p должен быть нечётным простым. Используем критерий Эйлера.
 func (a Arithmetic) Legendre(value, p *big.Int) int {
 	if p.Cmp(big.NewInt(3)) < 0 || p.Bit(0) == 0 {
 		panic("Legendre: expected an odd prime modulus")
@@ -22,24 +21,24 @@ func (a Arithmetic) Legendre(value, p *big.Int) int {
 	}
 }
 
-// Jacobi считает символ без разложения знаменателя на простые множители.
 func (Arithmetic) Jacobi(value, modulus *big.Int) int {
 	if modulus.Sign() <= 0 || modulus.Bit(0) == 0 {
 		panic("Jacobi: expected a positive odd modulus")
 	}
 	n := new(big.Int).Set(modulus)
 	a := new(big.Int).Mod(value, n)
+	four, eight := big.NewInt(4), big.NewInt(8)
+	r := new(big.Int)
 	sign := 1
 	for a.Sign() != 0 {
+		mod8 := r.Mod(n, eight).Int64()
 		for a.Bit(0) == 0 {
 			a.Rsh(a, 1)
-			// Три младших бита дают остаток по 8.
-			if n.Bit(1) != n.Bit(2) {
+			if mod8 == 3 || mod8 == 5 {
 				sign = -sign
 			}
 		}
-		// Закон квадратичной взаимности: знак меняется при a = n = 3 mod 4.
-		if a.Bit(1) == 1 && n.Bit(1) == 1 {
+		if r.Mod(a, four).Int64() == 3 && mod8%4 == 3 {
 			sign = -sign
 		}
 		a, n = n.Mod(n, a), a

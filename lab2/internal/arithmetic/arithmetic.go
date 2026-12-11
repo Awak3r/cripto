@@ -1,20 +1,18 @@
-package main
+package arithmetic
 
 import "math/big"
 
-// Arithmetic не хранит состояние и не меняет переданные числа.
 type Arithmetic struct{}
 
 func (Arithmetic) GCD(a, b *big.Int) *big.Int {
 	x := new(big.Int).Abs(a)
 	y := new(big.Int).Abs(b)
 	for y.Sign() != 0 {
-		x, y = y, new(big.Int).Mod(x, y)
+		x, y = y, x.Mod(x, y)
 	}
 	return x
 }
 
-// ExtendedGCD возвращает g, x, y из равенства ax + by = g.
 func (Arithmetic) ExtendedGCD(a, b *big.Int) (g, x, y *big.Int) {
 	r0, r1 := new(big.Int).Abs(a), new(big.Int).Abs(b)
 	x0, x1 := big.NewInt(1), big.NewInt(0)
@@ -67,7 +65,6 @@ func (Arithmetic) BinaryGCD(a, b *big.Int) *big.Int {
 	return y.Lsh(y, shift)
 }
 
-// ModPow требует modulus > 0 и exponent >= 0.
 func (Arithmetic) ModPow(base, exponent, modulus *big.Int) *big.Int {
 	if modulus.Sign() <= 0 || exponent.Sign() < 0 {
 		panic("ModPow: invalid modulus or exponent")

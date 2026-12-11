@@ -1,4 +1,4 @@
-package main
+package arithmetic
 
 import (
 	"fmt"
@@ -22,10 +22,9 @@ func (a Arithmetic) TotientCount(n *big.Int) *big.Int {
 
 type primePower struct {
 	prime *big.Int
-	power *big.Int // p^k
+	power *big.Int
 }
 
-// factor делит на 2, затем пробует нечётные делители до квадратного корня остатка.
 func factor(n *big.Int) []primePower {
 	if n.Sign() <= 0 {
 		panic("factor: expected n > 0")
@@ -56,7 +55,6 @@ func factor(n *big.Int) []primePower {
 }
 
 func (f primePower) totient() *big.Int {
-	// φ(p^k) = p^k - p^(k-1).
 	return new(big.Int).Sub(f.power, new(big.Int).Quo(f.power, f.prime))
 }
 
@@ -70,7 +68,6 @@ func (Arithmetic) TotientFactors(n *big.Int) *big.Int {
 
 const maxDFTInput int64 = 100_000
 
-// TotientDFT считает только нужную частоту, а не все коэффициенты ДПФ.
 func (a Arithmetic) TotientDFT(n *big.Int) (*big.Int, error) {
 	if n.Sign() <= 0 || n.Cmp(big.NewInt(maxDFTInput)) > 0 {
 		return nil, fmt.Errorf("DFT: expected 1 <= n <= %d", maxDFTInput)
@@ -81,7 +78,6 @@ func (a Arithmetic) TotientDFT(n *big.Int) (*big.Int, error) {
 	for i := int64(1); i <= size; i++ {
 		gcd := a.GCD(k.SetInt64(i), n).Int64()
 		term := float64(gcd) * math.Cos(2*math.Pi*float64(i)/float64(size))
-		// Компенсация потери точности при суммировании (Кэхэн).
 		corrected := term - compensation
 		next := sum + corrected
 		compensation = (next - sum) - corrected
@@ -100,9 +96,9 @@ func (a Arithmetic) Carmichael(n *big.Int) *big.Int {
 	for _, f := range factor(n) {
 		term := f.totient()
 		if f.prime.Cmp(two) == 0 && f.power.Cmp(eight) >= 0 {
-			term.Rsh(f.power, 2) // λ(2^k) = 2^(k-2), k >= 3.
+			term.Rsh(f.power, 2)
 		}
-		result.Quo(result, a.GCD(result, term)).Mul(result, term) // НОК
+		result.Quo(result, a.GCD(result, term)).Mul(result, term)
 	}
 	return result
 }

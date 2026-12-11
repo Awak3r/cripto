@@ -1,14 +1,16 @@
-package main
+package rsa
 
 import (
 	"crypto/rand"
 	"fmt"
 	"math/big"
+
+	"lab2/internal/arithmetic"
+	"lab2/internal/primality"
 )
 
-// RSA — учебное шифрование без безопасной схемы дополнения.
 type RSA struct {
-	arithmetic Arithmetic
+	arithmetic arithmetic.Arithmetic
 	generator  keyGenerator
 	keys       *keyPair
 }
@@ -18,28 +20,49 @@ type keyPair struct {
 	n, e, d *big.Int
 }
 
-// В Go нет вложенных типов, поэтому отдельный генератор хранится полем в RSA.
 type keyGenerator struct {
-	arithmetic Arithmetic
-	kind       TestKind
-	tester     PrimalityTest
+	arithmetic arithmetic.Arithmetic
+	tester     primality.PrimalityTest
+	confirm    primality.PrimalityTest
 	confidence float64
 	bits       int
 }
 
-// bits — длина каждого из двух кандидатов p и q, не длина модуля.
-func NewRSA(kind TestKind, confidence float64, bits int) (*RSA, error) {
+func newKeyGenerator(kind primality.TestKind, confidence float64, bits int) (keyGenerator, error) {
 	if bits < 16 || bits > 4096 {
-		return nil, fmt.Errorf("prime bits must be in [16, 4096]")
+		return keyGenerator{}, fmt.Errorf("prime bits must be in [16, 4096]")
 	}
-	tester, err := newPrimeTest(kind)
+	tester, err := primality.New(kind)
+	if err != nil {
+		return keyGenerator{}, err
+	}
+	if err := primality.ValidateConfidence(confidence); err != nil {
+		return keyGenerator{}, err
+	}
+	confirm, err := primality.New(primality.MillerRabinTest)
+	if err != nil {
+		return keyGenerator{}, err
+	}
+	return keyGenerator{tester: tester, confirm: confirm, confidence: confidence, bits: bits}, nil
+}
+
+func NewRSA(kind primality.TestKind, confidence float64, bits int) (*RSA, error) {
+	generator, err := newKeyGenerator(kind, confidence, bits)
 	if err != nil {
 		return nil, err
 	}
-	if _, err = tester.rounds(confidence); err != nil {
-		return nil, err
+	return &RSA{generator: generator}, nil
+}
+
+func (s *RSA) PublicKey() (n, e *big.Int) {
+	if s.keys == nil {
+		return nil, nil
 	}
-	return &RSA{generator: keyGenerator{kind: kind, tester: tester, confidence: confidence, bits: bits}}, nil
+	return new(big.Int).Set(s.keys.n), new(big.Int).Set(s.keys.e)
+}
+
+func (s *RSA) ParametersOK() bool {
+	return s.keys != nil && farEnough(s.keys.p, s.keys.q, s.generator.bits) && largeEnoughExponent(s.keys.n, s.keys.d)
 }
 
 func (s *RSA) GenerateKeys() error {
@@ -95,8 +118,8 @@ func (g keyGenerator) prime(e *big.Int) (*big.Int, error) {
 			return nil, fmt.Errorf("choose candidate: %w", err)
 		}
 		candidate.Lsh(candidate, 1)
-		candidate.SetBit(candidate, g.bits-1, 1) // ровно bits битов
-		candidate.SetBit(candidate, 0, 1)        // нечётное число
+		candidate.SetBit(candidate, g.bits-1, 1)
+		candidate.SetBit(candidate, 0, 1)
 		if g.arithmetic.GCD(e, new(big.Int).Sub(candidate, one)).Cmp(one) != 0 {
 			continue
 		}
@@ -115,21 +138,16 @@ func (g keyGenerator) candidatePasses(candidate *big.Int) (bool, error) {
 	if err != nil || !ok {
 		return ok, err
 	}
-	// Даже если для выбранного теста попросили один раунд, генератор
-	// подтверждает кандидата отдельными раундами Миллера–Рабина.
-	confirmation, _ := newPrimeTest(MillerRabinTest)
-	return confirmation.Test(candidate, max(g.confidence, 0.999999999999))
+	return g.confirm.Test(candidate, max(g.confidence, 0.999999999999))
 }
 
 func farEnough(p, q *big.Int, bits int) bool {
-	// Учебный порог: |p-q| > 2^(bits-4). Он также исключает p=q.
 	gap := new(big.Int).Sub(p, q)
 	gap.Abs(gap)
 	return gap.Cmp(new(big.Int).Lsh(big.NewInt(1), uint(bits-4))) > 0
 }
 
 func largeEnoughExponent(n, d *big.Int) bool {
-	// Требуем d > sqrt(n), без вычислений с плавающей точкой.
 	return d.Sign() > 0 && new(big.Int).Mul(d, d).Cmp(n) > 0
 }
 
@@ -154,16 +172,23 @@ func (s *RSA) apply(input, exponent *big.Int) (*big.Int, error) {
 	return s.arithmetic.ModPow(input, exponent, s.keys.n), nil
 }
 
-// Encrypt делит данные на блоки и дописывает спереди 1, чтобы сохранить нулевые байты.
-func (s *RSA) Encrypt(data []byte) ([]byte, error) {
+func (s *RSA) blockSizes() (payloadSize, cipherSize int, err error) {
 	if s.keys == nil {
-		return nil, fmt.Errorf("no RSA key")
+		return 0, 0, fmt.Errorf("no RSA key")
 	}
-	payloadSize := (s.keys.n.BitLen()-1)/8 - 1
+	bits := s.keys.n.BitLen()
+	payloadSize = (bits-1)/8 - 1
 	if payloadSize < 1 {
-		return nil, fmt.Errorf("modulus too small for byte blocks")
+		return 0, 0, fmt.Errorf("modulus too small for byte blocks")
 	}
-	cipherSize := (s.keys.n.BitLen() + 7) / 8
+	return payloadSize, (bits + 7) / 8, nil
+}
+
+func (s *RSA) Encrypt(data []byte) ([]byte, error) {
+	payloadSize, cipherSize, err := s.blockSizes()
+	if err != nil {
+		return nil, err
+	}
 	var result []byte
 	for len(data) > 0 {
 		size := min(len(data), payloadSize)
@@ -181,14 +206,10 @@ func (s *RSA) Encrypt(data []byte) ([]byte, error) {
 }
 
 func (s *RSA) Decrypt(data []byte) ([]byte, error) {
-	if s.keys == nil {
-		return nil, fmt.Errorf("no RSA key")
+	payloadSize, cipherSize, err := s.blockSizes()
+	if err != nil {
+		return nil, err
 	}
-	payloadSize := (s.keys.n.BitLen()-1)/8 - 1
-	if payloadSize < 1 {
-		return nil, fmt.Errorf("modulus too small for byte blocks")
-	}
-	cipherSize := (s.keys.n.BitLen() + 7) / 8
 	if len(data)%cipherSize != 0 {
 		return nil, fmt.Errorf("incomplete RSA ciphertext block")
 	}
